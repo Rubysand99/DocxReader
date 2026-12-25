@@ -1,0 +1,47 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    # Chỉ sửa tài liệu thì không build và không tạo Release mới
+    paths-ignore:
+      - '**.md'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Chạy test
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Đổi tên APK
+        run: cp app/build/outputs/apk/release/app-release.apk DocxReader.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DocxReader-apk
+          path: DocxReader.apk
+
+      - name: Đăng lên Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Bản build ${{ github.run_number }}
+          files: DocxReader.apk
