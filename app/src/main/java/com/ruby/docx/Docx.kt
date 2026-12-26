@@ -13,7 +13,25 @@ import javax.xml.parsers.DocumentBuilderFactory
 object Docx {
     private const val MAX_TOTAL = 60L * 1024 * 1024
 
-    fun toHtml(input: InputStream): String = Converter(unzip(input)).html()
+    fun toHtml(input: InputStream, dark: Boolean = false): String = Converter(unzip(input), dark).html()
+
+    /** Nền tối: chữ màu đậm được làm sáng lên, giữ nguyên tông màu. */
+    fun darkText(hex: String): String {
+        val (r, g, b) = rgb(hex)
+        val sum = maxOf(r, g, b) + minOf(r, g, b)
+        if (sum >= 255) return hex
+        return hexOf(r + 255 - sum, g + 255 - sum, b + 255 - sum)
+    }
+
+    /** Nền tối: màu nền sáng được làm đậm lại để chữ sáng vẫn đọc được. */
+    fun darkFill(hex: String): String {
+        val (r, g, b) = rgb(hex)
+        if (maxOf(r, g, b) + minOf(r, g, b) <= 180) return hex
+        return hexOf(r * 35 / 100, g * 35 / 100, b * 35 / 100)
+    }
+
+    private fun rgb(hex: String) = hex.chunked(2).map { it.toInt(16) }
+    private fun hexOf(r: Int, g: Int, b: Int) = "%02x%02x%02x".format(r, g, b)
 
     private fun unzip(input: InputStream): Map<String, ByteArray> {
         val files = HashMap<String, ByteArray>()
@@ -75,7 +93,9 @@ private typealias Props = Map<String, String>
 private class Style(val basedOn: String?, val para: Props, val run: Props, val bordered: Boolean?)
 private class Level(val format: String, val text: String, val start: Int)
 
-private class Converter(private val files: Map<String, ByteArray>) {
+private class Converter(private val files: Map<String, ByteArray>, private val dark: Boolean) {
+    private fun ink(c: String) = if (dark) Docx.darkText(c) else c
+    private fun fill(c: String) = if (dark) Docx.darkFill(c) else c
     private val styles = HashMap<String, Style>()
     private var defaultStyle: String? = null
     private var basePara: Props = emptyMap()
@@ -99,6 +119,7 @@ private class Converter(private val files: Map<String, ByteArray>) {
         readNumbering()
         val body = xml("word/document.xml")?.kid("body") ?: throw IOException("File rỗng")
         out.append(HEAD)
+        if (dark) out.append(DARK)
         blocks(body)
         out.append("</body></html>")
         return out.toString()
@@ -270,7 +291,7 @@ private class Converter(private val files: Map<String, ByteArray>) {
         if (first != 0) css.append("text-indent:${first.coerceIn(-36, 54)}pt;")
         css.append("margin-top:${(para["before"]?.toInt() ?: 0).coerceIn(0, 36)}pt;")
         css.append("margin-bottom:${(para["after"]?.toInt() ?: 4).coerceIn(0, 36)}pt;")
-        para["bg"]?.let { css.append("background:#$it;") }
+        para["bg"]?.let { css.append("background:#${fill(it)};") }
         run["sz"]?.let { css.append("font-size:${it}pt;") }
 
         out.append("<p style=\"$css\">")
@@ -314,8 +335,8 @@ private class Converter(private val files: Map<String, ByteArray>) {
         val line = listOfNotNull("underline".takeIf { p["u"] == "1" }, "line-through".takeIf { p["strike"] == "1" })
         if (line.isNotEmpty()) css.append("text-decoration:${line.joinToString(" ")};")
         if (p["caps"] == "1") css.append("text-transform:uppercase;")
-        p["color"]?.let { css.append("color:#$it;") }
-        p["bg"]?.let { css.append("background:#$it;") }
+        p["color"]?.let { css.append("color:#${ink(it)};") }
+        p["bg"]?.let { css.append("background:#${fill(it)};") }
         p["sz"]?.let { css.append("font-size:${it}pt;") }
         when (p["vert"]) {
             "superscript" -> css.append("vertical-align:super;font-size:70%;")
@@ -396,7 +417,7 @@ private class Converter(private val files: Map<String, ByteArray>) {
                     out.append(" rowspan=\"$span\"")
                 }
                 val css = StringBuilder()
-                hex(tcPr?.kid("shd")?.attr("fill"))?.let { css.append("background:#$it;") }
+                hex(tcPr?.kid("shd")?.attr("fill"))?.let { css.append("background:#${fill(it)};") }
                 when (bordered(tcPr?.kid("tcBorders"))) {
                     true -> if (!lines) css.append("border:1px solid #555;")
                     else -> {}
@@ -433,5 +454,8 @@ private class Converter(private val files: Map<String, ByteArray>) {
             "table{border-collapse:collapse;width:100%}td{vertical-align:top;padding:2px 5px}" +
             "table.lines td{border:1px solid #555}.box{display:block;text-indent:0}" +
             "hr{border:0;border-top:2px dashed #bbb;margin:18px 0}</style></head><body>"
+        const val DARK = "<style>body{background:#121212;color:#e4e4e4}a{color:#8ab4f8}" +
+            "table.lines td{border-color:#888}td[style*=border]{border-color:#888!important}" +
+            "hr{border-top-color:#555}</style>"
     }
 }

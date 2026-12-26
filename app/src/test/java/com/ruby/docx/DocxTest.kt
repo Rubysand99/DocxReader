@@ -36,6 +36,13 @@ class DocxTest {
         assertTrue(html.contains("rowspan=\"2\""))
     }
 
+    @Test fun darkColors() {
+        assertTrue(Docx.darkText("000000") == "ffffff")
+        assertTrue(Docx.darkText("ff0000") == "ff0000")
+        assertTrue(Docx.darkFill("ffffff") == "595959")
+        assertTrue(Docx.darkFill("000000") == "000000")
+    }
+
     @Test(expected = java.io.IOException::class) fun notDocx() {
         Docx.toHtml(ByteArrayInputStream("abc".toByteArray()))
     }

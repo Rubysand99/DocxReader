@@ -28,6 +28,8 @@ import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
 
+private val BACKGROUND = Color.rgb(0x12, 0x12, 0x12)
+
 class MainActivity : Activity() {
     private lateinit var home: LinearLayout
     private lateinit var reader: LinearLayout
@@ -37,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var searchBar: LinearLayout
     private lateinit var list: ListView
     private var loading = 0
+    private var current: File? = null
+    private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    private val dark get() = prefs.getBoolean("dark", true)
 
     private val recentDir by lazy { File(filesDir, "recent").apply { mkdirs() } }
 
@@ -91,6 +96,7 @@ class MainActivity : Activity() {
         }
 
         web = WebView(this).apply {
+            setBackgroundColor(if (dark) BACKGROUND else Color.WHITE)
             settings.javaScriptEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -128,6 +134,8 @@ class MainActivity : Activity() {
         val bar = row().apply {
             addView(button("←") { showHome() }, WRAP_CONTENT, WRAP_CONTENT)
             addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(button("◐") { toggleDark() }.apply { contentDescription = "Đổi nền sáng/tối" },
+                WRAP_CONTENT, WRAP_CONTENT)
             addView(button("Tìm") { toggleSearch() }, WRAP_CONTENT, WRAP_CONTENT)
         }
         reader = LinearLayout(this).apply {
@@ -137,7 +145,7 @@ class MainActivity : Activity() {
             addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         }
         val root = LinearLayout(this).apply {
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(BACKGROUND)
             addView(home, MATCH_PARENT, MATCH_PARENT)
             addView(reader, MATCH_PARENT, MATCH_PARENT)
         }
@@ -148,6 +156,12 @@ class MainActivity : Activity() {
         val show = searchBar.visibility != View.VISIBLE
         searchBar.visibility = if (show) View.VISIBLE else View.GONE
         if (show) search.requestFocus() else search.setText("")
+    }
+
+    private fun toggleDark() {
+        prefs.edit().putBoolean("dark", !dark).apply()
+        web.setBackgroundColor(if (dark) BACKGROUND else Color.WHITE)
+        current?.let { openSaved(it) }
     }
 
     private fun confirmLink(url: Uri) {
@@ -207,7 +221,7 @@ class MainActivity : Activity() {
                 temp.copyTo(saved, overwrite = true)
                 saved.setLastModified(System.currentTimeMillis())
                 recent().drop(20).forEach { it.delete() }
-                runOnUiThread { if (id == loading) show(name, html) }
+                runOnUiThread { if (id == loading) show(saved, html) }
             } catch (e: Throwable) {
                 fail(id, e)
             } finally {
@@ -222,7 +236,7 @@ class MainActivity : Activity() {
             try {
                 val html = convert(file)
                 file.setLastModified(System.currentTimeMillis())
-                runOnUiThread { if (id == loading) show(file.name, html) }
+                runOnUiThread { if (id == loading) show(file, html) }
             } catch (e: Throwable) {
                 fail(id, e)
             }
@@ -235,7 +249,7 @@ class MainActivity : Activity() {
         if (head[0] == 0xD0.toByte() && head[1] == 0xCF.toByte()) {
             throw IOException("File .doc kiểu cũ hoặc có mật khẩu, app chỉ đọc được .docx")
         }
-        return file.inputStream().use { Docx.toHtml(it) }
+        return file.inputStream().use { Docx.toHtml(it, dark) }
     }
 
     private fun fail(id: Int, e: Throwable) = runOnUiThread {
@@ -245,8 +259,9 @@ class MainActivity : Activity() {
             .setPositiveButton("Đóng", null).show()
     }
 
-    private fun show(name: String, html: String) {
-        title.text = name
+    private fun show(file: File, html: String) {
+        current = file
+        title.text = file.name
         searchBar.visibility = View.GONE
         search.setText("")
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
